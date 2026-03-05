@@ -1,0 +1,247 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Organization ─────────────────────────────────────────────────────────────
+
+model Organization {
+  id            String   @id @default(cuid())
+  nameEn        String
+  nameAr        String
+  vatNumber     String   @unique
+  crNumber      String   @unique
+  address       String?
+  addressAr     String?
+  phone         String?
+  email         String?
+  logo          String?
+  fiscalYearEnd Int      @default(12)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  users          User[]
+  customers      Customer[]
+  invoices       Invoice[]
+  accounts       ChartOfAccount[]
+  journalEntries JournalEntry[]
+  departments    Department[]
+  employees      Employee[]
+}
+
+// ─── Auth & RBAC ───────────────────────────────────────────────────────────────
+// Role values: ADMIN | FINANCE_MANAGER | HR_MANAGER | EMPLOYEE | VIEWER
+
+model User {
+  id             String   @id @default(cuid())
+  name           String
+  email          String   @unique
+  password       String
+  role           String   @default("VIEWER")
+  locale         String   @default("en")
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  sessions      Session[]
+  leaveRequests LeaveRequest[] @relation("SubmittedBy")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ─── Finance ───────────────────────────────────────────────────────────────────
+
+model Customer {
+  id             String   @id @default(cuid())
+  nameEn         String
+  nameAr         String
+  vatNumber      String?
+  crNumber       String?
+  email          String?
+  phone          String?
+  address        String?
+  addressAr      String?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  invoices Invoice[]
+}
+
+// AccountType values: ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
+
+model ChartOfAccount {
+  id             String   @id @default(cuid())
+  code           String
+  nameEn         String
+  nameAr         String
+  type           String
+  parentId       String?
+  parent         ChartOfAccount?  @relation("AccountTree", fields: [parentId], references: [id])
+  children       ChartOfAccount[] @relation("AccountTree")
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  createdAt      DateTime @default(now())
+
+  debitLines  JournalLine[] @relation("DebitAccount")
+  creditLines JournalLine[] @relation("CreditAccount")
+
+  @@unique([code, organizationId])
+}
+
+model JournalEntry {
+  id             String   @id @default(cuid())
+  date           DateTime
+  description    String
+  descriptionAr  String?
+  reference      String?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  createdAt      DateTime @default(now())
+
+  lines JournalLine[]
+}
+
+model JournalLine {
+  id              String          @id @default(cuid())
+  entryId         String
+  entry           JournalEntry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  debitAccountId  String?
+  debitAccount    ChartOfAccount? @relation("DebitAccount", fields: [debitAccountId], references: [id])
+  creditAccountId String?
+  creditAccount   ChartOfAccount? @relation("CreditAccount", fields: [creditAccountId], references: [id])
+  amount          Decimal         @db.Decimal(18, 2)
+  description     String?
+}
+
+// InvoiceType values: STANDARD | SIMPLIFIED
+// InvoiceStatus values: DRAFT | FINALIZED | CANCELLED
+
+model Invoice {
+  id             String    @id @default(cuid())
+  serialNumber   String
+  invoiceType    String    @default("STANDARD")
+  status         String    @default("DRAFT")
+  issueDate      DateTime
+  supplyDate     DateTime?
+  customerId     String
+  customer       Customer  @relation(fields: [customerId], references: [id])
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  subtotal       Decimal   @db.Decimal(18, 2)
+  vatAmount      Decimal   @db.Decimal(18, 2)
+  total          Decimal   @db.Decimal(18, 2)
+  vatRate        Decimal   @default(15.00) @db.Decimal(5, 2)
+  notes          String?
+  notesAr        String?
+  xmlHash        String?
+  qrCode         String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  items InvoiceItem[]
+
+  @@unique([serialNumber, organizationId])
+}
+
+model InvoiceItem {
+  id            String  @id @default(cuid())
+  invoiceId     String
+  invoice       Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  descriptionEn String
+  descriptionAr String?
+  quantity      Decimal @db.Decimal(18, 4)
+  unitPrice     Decimal @db.Decimal(18, 2)
+  vatRate       Decimal @default(15.00) @db.Decimal(5, 2)
+  lineTotal     Decimal @db.Decimal(18, 2)
+  vatAmount     Decimal @db.Decimal(18, 2)
+}
+
+// ─── HR ────────────────────────────────────────────────────────────────────────
+
+model Department {
+  id             String   @id @default(cuid())
+  nameEn         String
+  nameAr         String
+  managerId      String?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  createdAt      DateTime @default(now())
+
+  employees Employee[]
+}
+
+// EmploymentType values: FULL_TIME | PART_TIME | CONTRACT
+
+model Employee {
+  id             String   @id @default(cuid())
+  nameEn         String
+  nameAr         String
+  nationalId     String?
+  iqama          String?
+  email          String?
+  phone          String?
+  jobTitleEn     String
+  jobTitleAr     String?
+  departmentId   String
+  department     Department   @relation(fields: [departmentId], references: [id])
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  employmentType String   @default("FULL_TIME")
+  hireDate       DateTime
+  salary         Decimal  @db.Decimal(18, 2)
+  gosiNumber     String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  attendance    Attendance[]
+  leaveRequests LeaveRequest[]
+}
+
+// AttendanceStatus values: PRESENT | ABSENT | HALF_DAY | REMOTE
+
+model Attendance {
+  id         String    @id @default(cuid())
+  employeeId String
+  employee   Employee  @relation(fields: [employeeId], references: [id])
+  date       DateTime
+  checkIn    DateTime?
+  checkOut   DateTime?
+  status     String    @default("PRESENT")
+  notes      String?
+  createdAt  DateTime  @default(now())
+
+  @@unique([employeeId, date])
+}
+
+// LeaveType values: ANNUAL | SICK | MATERNITY | PATERNITY | UNPAID | OTHER
+// LeaveStatus values: PENDING | APPROVED | REJECTED
+
+model LeaveRequest {
+  id            String    @id @default(cuid())
+  employeeId    String
+  employee      Employee  @relation(fields: [employeeId], references: [id])
+  submittedById String
+  submittedBy   User      @relation("SubmittedBy", fields: [submittedById], references: [id])
+  leaveType     String
+  startDate     DateTime
+  endDate       DateTime
+  days          Int
+  reason        String?
+  status        String    @default("PENDING")
+  reviewedAt    DateTime?
+  createdAt     DateTime  @default(now())
+}
